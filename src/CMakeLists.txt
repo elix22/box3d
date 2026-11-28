@@ -125,6 +125,11 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN 1)
 
 add_library(box3d ${BOX3D_SOURCE_FILES} ${BOX3D_INCLUDE_FILES})
 
+# Sokol.NET: the C# bindings' WebAssembly wrappers (generated, see sokol/README.md)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../sokol/box3d_csharp_extension.c")
+	target_sources(box3d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../sokol/box3d_csharp_extension.c")
+endif()
+
 target_include_directories(box3d
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
@@ -180,6 +185,16 @@ if (BOX3D_DOUBLE_PRECISION)
 	message(STATUS "Box3D double precision ON")
 	# PUBLIC: consumers must see the same precision mode in the headers or they cannot match the ABI
 	target_compile_definitions(box3d PUBLIC BOX3D_DOUBLE_PRECISION)
+endif()
+
+# Sokol.NET: an iOS build is a framework (loaded by the app as @rpath/box3d.framework/box3d)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+	set_target_properties(box3d PROPERTIES
+		FRAMEWORK TRUE
+		FRAMEWORK_VERSION A
+		MACOSX_FRAMEWORK_IDENTIFIER com.box3d.box3d
+		XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "15.0"
+	)
 endif()
 
 # Enable asserts in release with debug info
@@ -245,6 +260,7 @@ install(
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  FRAMEWORK DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
 install(

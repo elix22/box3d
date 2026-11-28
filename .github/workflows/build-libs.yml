@@ -1,0 +1,245 @@
+name: Build Box3D Libraries (Sokol.NET)
+
+# The sokol-dev branch only: main stays a mirror of upstream (github.com/erincatto/box3d).
+on:
+  push:
+    branches: [ sokol-dev ]
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'scripts/**'
+      - 'sokol/**'
+      - 'bindings/**'
+      - '.github/workflows/build-libs.yml'
+  pull_request:
+    branches: [ sokol-dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the last job commits libs/ back to sokol-dev
+
+jobs:
+  # ── the C# bindings: up to date, nothing untranslated, every struct the size C has ────────────────────────────
+  bindings:
+    name: Bindings up to date + struct sizes (64-bit)
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - name: Regenerate the bindings; the committed ones must be identical
+      run: |
+        sudo apt-get install -y clang > /dev/null
+        ./scripts/generate-bindings.sh
+        git diff --exit-code -- bindings/ sokol/box3d_csharp_internal_wrappers.h || { echo "::error::run scripts/generate-bindings.sh and commit the result"; exit 1; }
+    - name: Struct sizes, 64-bit
+      run: python3 sokol/checks/structcheck.py --cc clang
+    - name: Struct sizes, 64-bit, WEB layout
+      run: python3 sokol/checks/structcheck.py --cc clang --web
+
+  structs-32bit:
+    name: Struct sizes (32-bit, win-x86)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x86
+    - name: Struct sizes, 32-bit
+      run: python sokol/checks/structcheck.py --cc cl --rid win-x86
+    - name: Struct sizes, 32-bit, WEB layout (as wasm32)
+      run: python sokol/checks/structcheck.py --cc cl --rid win-x86 --web
+
+  # ── determinism: the ball-game probe must print sokol/checks/expected_hashes.txt everywhere ─────────────────────
+  probe:
+    name: Determinism probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Build the probe (static Box3D, Release)
+      shell: bash
+      run: |
+        cmake -S sokol/checks/probe -B build-probe -DCMAKE_BUILD_TYPE=Release
+        cmake --build build-probe --config Release
+    - name: Same three hashes
+      shell: bash
+      run: |
+        P=$(find build-probe -name "probe" -type f -perm -u+x 2>/dev/null | head -1); [ -n "$P" ] || P=$(find build-probe -name "probe.exe" | head -1)
+        bash sokol/checks/check_probe.sh "$P"
+
+  probe-web:
+    name: Determinism probe (wasm32, Node)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: '3.1.56'
+    - name: Build the web library and the probe; same three hashes
+      run: |
+        ./scripts/build-box3d-web.sh
+        emcc -std=gnu17 -O2 -ffp-contract=off -Iinclude sokol/checks/probe/probe.c libs/emscripten/x86/release/box3d.a \
+          -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=1MB -o probe.js
+        bash sokol/checks/check_probe.sh node probe.js
+    - uses: actions/upload-artifact@v4
+      with:
+        name: emscripten-x86
+        path: libs/emscripten/**/*
+        retention-days: 30
+
+  # ── the libraries; each desktop one is also driven from C# through the bindings ─────────────────────────────────
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - uses: ilammy/msvc-dev-cmd@v1
+    - name: Build
+      shell: pwsh
+      run: .\scripts\build-box3d-windows.ps1
+    - name: Every C# entry point exported
+      run: python sokol/checks/exportcheck.py libs/windows/x64/release/box3d.dll
+    - name: C# probe through the bindings
+      shell: bash
+      run: |
+        dotnet build sokol/checks/csprobe -c Release -o csprobe-out
+        cp libs/windows/x64/release/box3d.dll csprobe-out/
+        bash sokol/checks/check_probe.sh csprobe-out/csprobe.exe
+    - uses: actions/upload-artifact@v4
+      with:
+        name: windows-x64
+        path: libs/windows/**/*
+        retention-days: 30
+
+  build-macos:
+    name: Build macOS (${{ matrix.arch }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        arch: [ arm64, x86_64 ]
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - name: Build
+      run: ./scripts/build-box3d-macos.sh ${{ matrix.arch }}
+    - name: Every C# entry point exported
+      run: |
+        D=libs/macos/$([ "${{ matrix.arch }}" = x86_64 ] && echo X64 || echo arm64)/release
+        python3 sokol/checks/exportcheck.py $D/libbox3d.dylib
+    - name: C# probe through the bindings (arm64 runner)
+      if: matrix.arch == 'arm64'
+      run: |
+        dotnet build sokol/checks/csprobe -c Release -o csprobe-out
+        cp libs/macos/arm64/release/libbox3d.dylib csprobe-out/
+        bash sokol/checks/check_probe.sh csprobe-out/csprobe
+    - uses: actions/upload-artifact@v4
+      with:
+        name: macos-${{ matrix.arch }}
+        path: libs/macos/**/*
+        retention-days: 30
+
+  build-linux:
+    name: Build Linux (X64)
+    runs-on: ubuntu-22.04
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - name: Build
+      run: ./scripts/build-box3d-linux.sh
+    - name: Every C# entry point exported
+      run: python3 sokol/checks/exportcheck.py libs/linux/X64/release/libbox3d.so
+    - name: C# probe through the bindings
+      run: |
+        dotnet build sokol/checks/csprobe -c Release -o csprobe-out
+        cp libs/linux/X64/release/libbox3d.so csprobe-out/
+        bash sokol/checks/check_probe.sh csprobe-out/csprobe
+    - uses: actions/upload-artifact@v4
+      with:
+        name: linux-X64
+        path: libs/linux/**/*
+        retention-days: 30
+
+  build-android:
+    name: Build Android (arm64-v8a, armeabi-v7a, x86_64)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: android-actions/setup-android@v3
+      with:
+        packages: ''
+    - name: Install the NDK
+      run: |
+        sdkmanager --install "ndk;27.2.12479018"
+        echo "ANDROID_NDK=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+    - name: Build
+      run: ./scripts/build-box3d-android-all.sh
+    - name: 16 KB aligned, unversioned soname, every C# entry point exported
+      run: |
+        BIN="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        for abi in arm64-v8a armeabi-v7a x86_64; do
+          so=libs/android/$abi/release/libbox3d.so
+          align=$("$BIN/llvm-readelf" -l "$so" | awk '/LOAD/ {print $NF; exit}')
+          if [ "$abi" != armeabi-v7a ] && [ "$align" != "0x4000" ]; then echo "::error::$so is not 16 KB aligned ($align)"; exit 1; fi
+          "$BIN/llvm-readelf" -d "$so" | grep -q 'SONAME.*\[libbox3d.so\]' || { echo "::error::$so soname is not libbox3d.so"; exit 1; }
+          NM="$BIN/llvm-nm" python3 sokol/checks/exportcheck.py "$so"
+        done
+    - uses: actions/upload-artifact@v4
+      with:
+        name: android-all
+        path: libs/android/**/*
+        retention-days: 30
+
+  build-ios:
+    name: Build iOS (arm64)
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Build
+      run: ./scripts/build-box3d-ios.sh
+    - name: Every C# entry point exported
+      run: python3 sokol/checks/exportcheck.py libs/ios/release/box3d.framework/box3d
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ios-arm64
+        path: libs/ios/**/*
+        retention-days: 30
+
+  # ── commit the libraries to sokol-dev, only when every check passed ─────────────────────────────────────────────
+  commit-libs:
+    name: Commit libs/ to sokol-dev
+    needs: [ bindings, structs-32bit, probe, probe-web, build-windows, build-macos, build-linux, build-android, build-ios ]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/sokol-dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Assemble and commit
+      run: |
+        rm -rf libs && mkdir -p libs
+        for a in windows-x64:windows macos-arm64:macos macos-x86_64:macos linux-X64:linux emscripten-x86:emscripten android-all:android ios-arm64:ios; do
+          src=artifacts/${a%%:*}; dst=libs/${a##*:}; mkdir -p "$dst"; [ -d "$src" ] && cp -R "$src"/. "$dst"/
+        done
+        find libs -type f | sort
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add -f libs/
+        git commit -m "Auto-update box3d libraries [skip ci]" -m "Built from ${{ github.sha }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || { echo "no change"; exit 0; }
+        git push origin sokol-dev

@@ -12,3 +12,11 @@ CMakeUserPresets.json
 .fetchcontent-cache/
 *.b3rec
 *.zip
+
+# Sokol.NET
+build-*/
+libs/
+sokol/bindgen/__pycache__/
+sokol/bindgen/*.json
+sokol/checks/csprobe/bin/
+sokol/checks/csprobe/obj/
