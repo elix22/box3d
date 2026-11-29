@@ -36,6 +36,20 @@ public static extern void b3SetAssertFcn(IntPtr assertFcn);
 #endif
 public static extern void b3SetLogFcn(IntPtr logFcn);
 
+// One native UTF-8 copy per distinct string, never freed: the `const char*` fields of the defs point here.
+public static class b3NativeStrings
+{
+    static readonly System.Collections.Generic.Dictionary<string, IntPtr> s_strings = new();
+    public static IntPtr Get(string value)
+    {
+        if (value == null) return IntPtr.Zero;
+        lock (s_strings)
+        {
+            if (!s_strings.TryGetValue(value, out IntPtr p)) { p = Marshal.StringToCoTaskMemUTF8(value); s_strings.Add(value, p); }
+            return p;
+        }
+    }
+}
 [StructLayout(LayoutKind.Sequential)]
 public struct b3Version
 {
@@ -552,12 +566,8 @@ public struct b3Task
     public IntPtr fcn;
     public void* context;
     public b3TaskType type;
-#if WEB
     private byte _deferred;
     public bool deferred { get => _deferred != 0; set => _deferred = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool deferred;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3TaskBatch
@@ -582,12 +592,8 @@ public struct b3WorldDef
     public b3Vec3 gravity;
     public float restitutionThreshold;
     public int restitutionIterations;
-#if WEB
     private byte _enableRestitutionPropagation;
     public bool enableRestitutionPropagation { get => _enableRestitutionPropagation != 0; set => _enableRestitutionPropagation = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableRestitutionPropagation;
-#endif
     public float hitEventThreshold;
     public float contactHertz;
     public float contactDampingRatio;
@@ -596,18 +602,10 @@ public struct b3WorldDef
     public float isotropicInertiaTolerance;
     public IntPtr frictionCallback;
     public IntPtr restitutionCallback;
-#if WEB
     private byte _enableSleep;
     public bool enableSleep { get => _enableSleep != 0; set => _enableSleep = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSleep;
-#endif
-#if WEB
     private byte _enableContinuous;
     public bool enableContinuous { get => _enableContinuous != 0; set => _enableContinuous = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableContinuous;
-#endif
     public uint workerCount;
     public IntPtr enqueueTask;
     public IntPtr finishTask;
@@ -655,55 +653,23 @@ public struct b3BodyDef
     public float gravityScale;
     public float sleepThreshold;
     public float safetyFactor;
-#if WEB
     private IntPtr _name;
-    public string name { get => Marshal.PtrToStringAnsi(_name);  set { if (_name != IntPtr.Zero) { Marshal.FreeHGlobal(_name); _name = IntPtr.Zero; } if (value != null) { _name = Marshal.StringToHGlobalAnsi(value); } } }
-#else
-    [M(U.LPUTF8Str)] public string name;
-#endif
+    public string name { get => Marshal.PtrToStringUTF8(_name); set => _name = b3NativeStrings.Get(value); }
     public void* userData;
-#if WEB
     private byte _fixedRotation;
     public bool fixedRotation { get => _fixedRotation != 0; set => _fixedRotation = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool fixedRotation;
-#endif
-#if WEB
     private byte _enableSleep;
     public bool enableSleep { get => _enableSleep != 0; set => _enableSleep = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSleep;
-#endif
-#if WEB
     private byte _isAwake;
     public bool isAwake { get => _isAwake != 0; set => _isAwake = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool isAwake;
-#endif
-#if WEB
     private byte _isBullet;
     public bool isBullet { get => _isBullet != 0; set => _isBullet = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool isBullet;
-#endif
-#if WEB
     private byte _isEnabled;
     public bool isEnabled { get => _isEnabled != 0; set => _isEnabled = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool isEnabled;
-#endif
-#if WEB
     private byte _allowFastRotation;
     public bool allowFastRotation { get => _allowFastRotation != 0; set => _allowFastRotation = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool allowFastRotation;
-#endif
-#if WEB
     private byte _enableContactRecycling;
     public bool enableContactRecycling { get => _enableContactRecycling != 0; set => _enableContactRecycling = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableContactRecycling;
-#endif
     public int internalValue;
 }
 #if WEB
@@ -785,12 +751,8 @@ public enum b3ShapeType
 [StructLayout(LayoutKind.Sequential)]
 public struct b3ShapeDef
 {
-#if WEB
     private IntPtr _name;
-    public string name { get => Marshal.PtrToStringAnsi(_name);  set { if (_name != IntPtr.Zero) { Marshal.FreeHGlobal(_name); _name = IntPtr.Zero; } if (value != null) { _name = Marshal.StringToHGlobalAnsi(value); } } }
-#else
-    [M(U.LPUTF8Str)] public string name;
-#endif
+    public string name { get => Marshal.PtrToStringUTF8(_name); set => _name = b3NativeStrings.Get(value); }
     public void* userData;
     public b3SurfaceMaterial* materials;
     public int materialCount;
@@ -798,60 +760,24 @@ public struct b3ShapeDef
     public float density;
     public float explosionScale;
     public b3Filter filter;
-#if WEB
     private byte _enableCustomFiltering;
     public bool enableCustomFiltering { get => _enableCustomFiltering != 0; set => _enableCustomFiltering = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableCustomFiltering;
-#endif
-#if WEB
     private byte _isSensor;
     public bool isSensor { get => _isSensor != 0; set => _isSensor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool isSensor;
-#endif
-#if WEB
     private byte _enableSensorEvents;
     public bool enableSensorEvents { get => _enableSensorEvents != 0; set => _enableSensorEvents = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSensorEvents;
-#endif
-#if WEB
     private byte _enableContactEvents;
     public bool enableContactEvents { get => _enableContactEvents != 0; set => _enableContactEvents = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableContactEvents;
-#endif
-#if WEB
     private byte _enableHitEvents;
     public bool enableHitEvents { get => _enableHitEvents != 0; set => _enableHitEvents = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableHitEvents;
-#endif
-#if WEB
     private byte _enablePreSolveEvents;
     public bool enablePreSolveEvents { get => _enablePreSolveEvents != 0; set => _enablePreSolveEvents = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enablePreSolveEvents;
-#endif
-#if WEB
     private byte _invokeContactCreation;
     public bool invokeContactCreation { get => _invokeContactCreation != 0; set => _invokeContactCreation = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool invokeContactCreation;
-#endif
-#if WEB
     private byte _updateBodyMass;
     public bool updateBodyMass { get => _updateBodyMass != 0; set => _updateBodyMass = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool updateBodyMass;
-#endif
-#if WEB
     private byte _enableSpeculativeContact;
     public bool enableSpeculativeContact { get => _enableSpeculativeContact != 0; set => _enableSpeculativeContact = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpeculativeContact;
-#endif
     public int internalValue;
 }
 #if WEB
@@ -995,12 +921,8 @@ public struct b3JointDef
     public float constraintHertz;
     public float constraintDampingRatio;
     public float drawScale;
-#if WEB
     private byte _collideConnected;
     public bool collideConnected { get => _collideConnected != 0; set => _collideConnected = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool collideConnected;
-#endif
     public int internalValue;
 }
 [StructLayout(LayoutKind.Sequential)]
@@ -1008,30 +930,18 @@ public struct b3DistanceJointDef
 {
     public b3JointDef _base;
     public float length;
-#if WEB
     private byte _enableSpring;
     public bool enableSpring { get => _enableSpring != 0; set => _enableSpring = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpring;
-#endif
     public float lowerSpringForce;
     public float upperSpringForce;
     public float hertz;
     public float dampingRatio;
-#if WEB
     private byte _enableLimit;
     public bool enableLimit { get => _enableLimit != 0; set => _enableLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableLimit;
-#endif
     public float minLength;
     public float maxLength;
-#if WEB
     private byte _enableMotor;
     public bool enableMotor { get => _enableMotor != 0; set => _enableMotor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableMotor;
-#endif
     public float maxMotorForce;
     public float motorSpeed;
 }
@@ -1183,30 +1093,14 @@ public static extern b3ParallelJointDef b3DefaultParallelJointDef();
 public struct b3MotionLockJointDef
 {
     public b3JointDef _base;
-#if WEB
     private byte _lockLinearX;
     public bool lockLinearX { get => _lockLinearX != 0; set => _lockLinearX = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool lockLinearX;
-#endif
-#if WEB
     private byte _lockLinearY;
     public bool lockLinearY { get => _lockLinearY != 0; set => _lockLinearY = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool lockLinearY;
-#endif
-#if WEB
     private byte _lockLinearZ;
     public bool lockLinearZ { get => _lockLinearZ != 0; set => _lockLinearZ = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool lockLinearZ;
-#endif
-#if WEB
     private byte _lockAngularXY;
     public bool lockAngularXY { get => _lockAngularXY != 0; set => _lockAngularXY = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool lockAngularXY;
-#endif
 }
 #if WEB
 public static b3MotionLockJointDef b3DefaultMotionLockJointDef()
@@ -1228,29 +1122,17 @@ public static extern b3MotionLockJointDef b3DefaultMotionLockJointDef();
 public struct b3PrismaticJointDef
 {
     public b3JointDef _base;
-#if WEB
     private byte _enableSpring;
     public bool enableSpring { get => _enableSpring != 0; set => _enableSpring = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpring;
-#endif
     public float hertz;
     public float dampingRatio;
     public float targetTranslation;
-#if WEB
     private byte _enableLimit;
     public bool enableLimit { get => _enableLimit != 0; set => _enableLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableLimit;
-#endif
     public float lowerTranslation;
     public float upperTranslation;
-#if WEB
     private byte _enableMotor;
     public bool enableMotor { get => _enableMotor != 0; set => _enableMotor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableMotor;
-#endif
     public float maxMotorForce;
     public float motorSpeed;
 }
@@ -1275,28 +1157,16 @@ public struct b3RevoluteJointDef
 {
     public b3JointDef _base;
     public float targetAngle;
-#if WEB
     private byte _enableSpring;
     public bool enableSpring { get => _enableSpring != 0; set => _enableSpring = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpring;
-#endif
     public float hertz;
     public float dampingRatio;
-#if WEB
     private byte _enableLimit;
     public bool enableLimit { get => _enableLimit != 0; set => _enableLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableLimit;
-#endif
     public float lowerAngle;
     public float upperAngle;
-#if WEB
     private byte _enableMotor;
     public bool enableMotor { get => _enableMotor != 0; set => _enableMotor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableMotor;
-#endif
     public float maxMotorTorque;
     public float motorSpeed;
 }
@@ -1320,36 +1190,20 @@ public static extern b3RevoluteJointDef b3DefaultRevoluteJointDef();
 public struct b3SphericalJointDef
 {
     public b3JointDef _base;
-#if WEB
     private byte _enableSpring;
     public bool enableSpring { get => _enableSpring != 0; set => _enableSpring = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpring;
-#endif
     public float hertz;
     public float dampingRatio;
     public b3Quat targetRotation;
-#if WEB
     private byte _enableConeLimit;
     public bool enableConeLimit { get => _enableConeLimit != 0; set => _enableConeLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableConeLimit;
-#endif
     public float coneAngle;
-#if WEB
     private byte _enableTwistLimit;
     public bool enableTwistLimit { get => _enableTwistLimit != 0; set => _enableTwistLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableTwistLimit;
-#endif
     public float lowerTwistAngle;
     public float upperTwistAngle;
-#if WEB
     private byte _enableMotor;
     public bool enableMotor { get => _enableMotor != 0; set => _enableMotor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableMotor;
-#endif
     public float maxMotorTorque;
     public b3Vec3 motorVelocity;
 }
@@ -1439,46 +1293,26 @@ public static extern b3WeldJointDef b3DefaultWeldJointDef();
 public struct b3WheelJointDef
 {
     public b3JointDef _base;
-#if WEB
     private byte _enableSuspensionSpring;
     public bool enableSuspensionSpring { get => _enableSuspensionSpring != 0; set => _enableSuspensionSpring = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSuspensionSpring;
-#endif
     public float suspensionHertz;
     public float suspensionDampingRatio;
-#if WEB
     private byte _enableSuspensionLimit;
     public bool enableSuspensionLimit { get => _enableSuspensionLimit != 0; set => _enableSuspensionLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSuspensionLimit;
-#endif
     public float lowerSuspensionLimit;
     public float upperSuspensionLimit;
-#if WEB
     private byte _enableSpinMotor;
     public bool enableSpinMotor { get => _enableSpinMotor != 0; set => _enableSpinMotor = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSpinMotor;
-#endif
     public float maxSpinTorque;
     public float spinSpeed;
-#if WEB
     private byte _enableSteering;
     public bool enableSteering { get => _enableSteering != 0; set => _enableSteering = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSteering;
-#endif
     public float steeringHertz;
     public float steeringDampingRatio;
     public float targetSteeringAngle;
     public float maxSteeringTorque;
-#if WEB
     private byte _enableSteeringLimit;
     public bool enableSteeringLimit { get => _enableSteeringLimit != 0; set => _enableSteeringLimit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool enableSteeringLimit;
-#endif
     public float lowerSteeringLimit;
     public float upperSteeringLimit;
 }
@@ -1585,12 +1419,8 @@ public struct b3BodyMoveEvent
     public void* userData;
     public b3Transform transform;
     public b3BodyId bodyId;
-#if WEB
     private byte _fellAsleep;
     public bool fellAsleep { get => _fellAsleep != 0; set => _fellAsleep = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool fellAsleep;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3BodyEvents
@@ -1625,12 +1455,8 @@ public struct b3QueryFilter
     public ulong categoryBits;
     public ulong maskBits;
     public ulong id;
-#if WEB
     private IntPtr _name;
-    public string name { get => Marshal.PtrToStringAnsi(_name);  set { if (_name != IntPtr.Zero) { Marshal.FreeHGlobal(_name); _name = IntPtr.Zero; } if (value != null) { _name = Marshal.StringToHGlobalAnsi(value); } } }
-#else
-    [M(U.LPUTF8Str)] public string name;
-#endif
+    public string name { get => Marshal.PtrToStringUTF8(_name); set => _name = b3NativeStrings.Get(value); }
 }
 #if WEB
 public static b3QueryFilter b3DefaultQueryFilter()
@@ -1667,12 +1493,8 @@ public struct b3RayResult
     public int childIndex;
     public int nodeVisits;
     public int leafVisits;
-#if WEB
     private byte _hit;
     public bool hit { get => _hit != 0; set => _hit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool hit;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3ShapeProxy
@@ -1687,12 +1509,8 @@ public struct b3ShapeCastInput
     public b3ShapeProxy proxy;
     public b3Vec3 translation;
     public float maxFraction;
-#if WEB
     private byte _canEncroach;
     public bool canEncroach { get => _canEncroach != 0; set => _canEncroach = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool canEncroach;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3BoxCastInput
@@ -1711,12 +1529,8 @@ public struct b3CastOutput
     public int triangleIndex;
     public int childIndex;
     public int materialIndex;
-#if WEB
     private byte _hit;
     public bool hit { get => _hit != 0; set => _hit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool hit;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3BodyCastResult
@@ -1728,12 +1542,8 @@ public struct b3BodyCastResult
     public int triangleIndex;
     public ulong userMaterialId;
     public int iterations;
-#if WEB
     private byte _hit;
     public bool hit { get => _hit != 0; set => _hit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool hit;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3SimplexCache
@@ -1771,12 +1581,8 @@ public struct b3ShapeCastPairInput
     public b3Transform transform;
     public b3Vec3 translationB;
     public float maxFraction;
-#if WEB
     private byte _canEncroach;
     public bool canEncroach { get => _canEncroach != 0; set => _canEncroach = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool canEncroach;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3DistanceInput
@@ -1784,12 +1590,8 @@ public struct b3DistanceInput
     public b3ShapeProxy proxyA;
     public b3ShapeProxy proxyB;
     public b3Transform transform;
-#if WEB
     private byte _useRadii;
     public bool useRadii { get => _useRadii != 0; set => _useRadii = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool useRadii;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3DistanceOutput
@@ -1864,12 +1666,8 @@ public struct b3TOIOutput
     public int distanceIterations;
     public int pushBackIterations;
     public int rootIterations;
-#if WEB
     private byte _usedFallback;
     public bool usedFallback { get => _usedFallback != 0; set => _usedFallback = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool usedFallback;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3TreeNode
@@ -1906,12 +1704,8 @@ public struct b3DynamicTree
     public b3Vec3* leafCenters;
     public int* binIndices;
     public int rebuildCapacity;
-#if WEB
     private byte _dfsOrdered;
     public bool dfsOrdered { get => _dfsOrdered != 0; set => _dfsOrdered = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool dfsOrdered;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3TreeStats
@@ -1934,12 +1728,8 @@ public struct b3CollisionPlane
     public b3Plane plane;
     public float pushLimit;
     public float push;
-#if WEB
     private byte _clipVelocity;
     public bool clipVelocity { get => _clipVelocity != 0; set => _clipVelocity = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool clipVelocity;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3PlaneSolverResult
@@ -2244,30 +2034,14 @@ public struct b3MeshDef
     public float weldTolerance;
     public int vertexCount;
     public int triangleCount;
-#if WEB
     private byte _weldVertices;
     public bool weldVertices { get => _weldVertices != 0; set => _weldVertices = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool weldVertices;
-#endif
-#if WEB
     private byte _useMedianSplit;
     public bool useMedianSplit { get => _useMedianSplit != 0; set => _useMedianSplit = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool useMedianSplit;
-#endif
-#if WEB
     private byte _identifyEdges;
     public bool identifyEdges { get => _identifyEdges != 0; set => _identifyEdges = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool identifyEdges;
-#endif
-#if WEB
     private byte _clockWiseWinding;
     public bool clockWiseWinding { get => _clockWiseWinding != 0; set => _clockWiseWinding = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool clockWiseWinding;
-#endif
 }
 public enum b3MeshEdgeFlags
 {
@@ -2342,12 +2116,8 @@ public struct b3HeightFieldDef
     public int countZ;
     public float globalMinimumHeight;
     public float globalMaximumHeight;
-#if WEB
     private byte _clockwiseWinding;
     public bool clockwiseWinding { get => _clockwiseWinding != 0; set => _clockwiseWinding = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool clockwiseWinding;
-#endif
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3HeightFieldData
@@ -2500,12 +2270,8 @@ public struct b3ManifoldPoint
     public float baseSeparation;
     public uint featureId;
     public int triangleIndex;
-#if WEB
     private byte _persisted;
     public bool persisted { get => _persisted != 0; set => _persisted = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool persisted;
-#endif
     public byte triangleFeature;
     public byte meshFlags;
 }
@@ -2782,90 +2548,34 @@ public struct b3DebugDraw
     public b3AABB drawingBounds;
     public float forceScale;
     public float jointScale;
-#if WEB
     private byte _drawShapes;
     public bool drawShapes { get => _drawShapes != 0; set => _drawShapes = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawShapes;
-#endif
-#if WEB
     private byte _drawJoints;
     public bool drawJoints { get => _drawJoints != 0; set => _drawJoints = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawJoints;
-#endif
-#if WEB
     private byte _drawJointExtras;
     public bool drawJointExtras { get => _drawJointExtras != 0; set => _drawJointExtras = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawJointExtras;
-#endif
-#if WEB
     private byte _drawBounds;
     public bool drawBounds { get => _drawBounds != 0; set => _drawBounds = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawBounds;
-#endif
-#if WEB
     private byte _drawMass;
     public bool drawMass { get => _drawMass != 0; set => _drawMass = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawMass;
-#endif
-#if WEB
     private byte _drawSleep;
     public bool drawSleep { get => _drawSleep != 0; set => _drawSleep = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawSleep;
-#endif
-#if WEB
     private byte _drawBodyNames;
     public bool drawBodyNames { get => _drawBodyNames != 0; set => _drawBodyNames = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawBodyNames;
-#endif
-#if WEB
     private byte _drawContacts;
     public bool drawContacts { get => _drawContacts != 0; set => _drawContacts = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawContacts;
-#endif
-#if WEB
     private byte _drawAnchorA;
     public bool drawAnchorA { get => _drawAnchorA != 0; set => _drawAnchorA = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawAnchorA;
-#endif
-#if WEB
     private byte _drawGraphColors;
     public bool drawGraphColors { get => _drawGraphColors != 0; set => _drawGraphColors = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawGraphColors;
-#endif
-#if WEB
     private byte _drawContactFeatures;
     public bool drawContactFeatures { get => _drawContactFeatures != 0; set => _drawContactFeatures = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawContactFeatures;
-#endif
-#if WEB
     private byte _drawContactNormals;
     public bool drawContactNormals { get => _drawContactNormals != 0; set => _drawContactNormals = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawContactNormals;
-#endif
-#if WEB
     private byte _drawContactForces;
     public bool drawContactForces { get => _drawContactForces != 0; set => _drawContactForces = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawContactForces;
-#endif
-#if WEB
     private byte _drawIslands;
     public bool drawIslands { get => _drawIslands != 0; set => _drawIslands = value ? (byte)1 : (byte)0; }
-#else
-    [M(U.I1)] public bool drawIslands;
-#endif
     public void* context;
 }
 #if WEB
@@ -5131,12 +4841,8 @@ public struct b3RecQueryInfo
     public int hitCount;
     public ulong key;
     public ulong id;
-#if WEB
     private IntPtr _name;
-    public string name { get => Marshal.PtrToStringAnsi(_name);  set { if (_name != IntPtr.Zero) { Marshal.FreeHGlobal(_name); _name = IntPtr.Zero; } if (value != null) { _name = Marshal.StringToHGlobalAnsi(value); } } }
-#else
-    [M(U.LPUTF8Str)] public string name;
-#endif
+    public string name { get => Marshal.PtrToStringUTF8(_name); set => _name = b3NativeStrings.Get(value); }
 }
 [StructLayout(LayoutKind.Sequential)]
 public struct b3RecQueryHit

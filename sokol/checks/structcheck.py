@@ -3,7 +3,9 @@
 
 The generator can compile cleanly and still drop a field (a callback pointer, an anonymous union): before the
 rules in gen_box3d.py, 7 of 116 structs were wrong, b3WorldDef among them (104 bytes in C#, 152 in C). Run on a
-64-bit host and on a 32-bit target, each time with and without WEB (the web build's blittable bool/string fields).
+64-bit host and on a 32-bit target, each time with and without WEB. Every struct must also be blittable, so `&def` and
+`in arr[0]` reach Box3D without the marshaller copying them: no plain bool / string field (DllImport marshals those),
+and the C# side measures `sizeof(T)` with CS8500 (size of a managed type) as an error.
 
   python3 sokol/checks/structcheck.py [--cc "clang"] [--rid win-x86] [--web]
 Exit 0 = all sizes match. Needs a C compiler and the .NET SDK (10)."""
@@ -27,6 +29,14 @@ known = [n for n in names if re.search(r'\}\s*' + n + r'\s*;', hdr)]
 helpers = [n for n in names if n not in known]   # C#-only helper types (b3ChildShapeUnion, collections)
 if not known:
     sys.exit('FAIL: no structs found')
+marshalled, struct = set(), None
+for line in cs.splitlines():
+    m = re.match(r'public (?:unsafe )?struct (b3\w+)\b', line)
+    struct = m.group(1) if m else struct
+    if struct and re.match(r'\s*(?:\[M\([^)]*\)\]\s*)?public (?:bool|string) \w+;', line):
+        marshalled.add(struct)
+if marshalled:
+    sys.exit(f'FAIL: not blittable (a plain bool / string field): {", ".join(sorted(marshalled))}')
 
 work = tempfile.mkdtemp(prefix='b3structs_')
 try:
@@ -50,15 +60,19 @@ try:
     with open(os.path.join(proj, 'check.csproj'), 'w') as f:
         f.write(f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
 <AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings>
-<NoWarn>CS0649;CS0169;CS8981;CS0414</NoWarn><DefineConstants>$(DefineConstants);{defines}</DefineConstants></PropertyGroup></Project>''')
+<NoWarn>CS0649;CS0169;CS8981;CS0414</NoWarn><WarningsAsErrors>CS8500</WarningsAsErrors><DefineConstants>$(DefineConstants);{defines}</DefineConstants></PropertyGroup></Project>''')
     with open(os.path.join(proj, 'Program.cs'), 'w') as f:
         f.write('using System; using System.Runtime.InteropServices; using static Sokol.Box3D;\n'
-                'static class P { static void Main() {\n'
-                + ''.join(f'Console.WriteLine("{n} " + Marshal.SizeOf<{n}>());\n' for n in known) + '} }\n')
+                'static unsafe class P { static void Main() {\n'
+                + ''.join(f'Console.WriteLine("{n} " + sizeof({n}));\n' for n in known) + '} }\n')
     run = ['dotnet', 'run', '-c', 'Release', '--project', proj]
     if a.rid:
         run += ['-r', a.rid, '--self-contained', 'true']
-    out = subprocess.run(run, check=True, capture_output=True, text=True).stdout
+    r = subprocess.run(run, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout[-4000:], r.stderr[-2000:])
+        sys.exit('FAIL: the C# check did not build or run (CS8500 = a struct holds a managed reference)')
+    out = r.stdout
     cs_sizes = dict(l.split() for l in out.splitlines() if l.startswith('b3'))
 
     bad = [(n, c_sizes.get(n), cs_sizes.get(n)) for n in known if c_sizes.get(n) != cs_sizes.get(n)]

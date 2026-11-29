@@ -14,6 +14,7 @@ so upstream merges stay easy.
 | `scripts/` | `generate-bindings.sh`, `build-box3d-<platform>` (macOS, iOS, Android, Linux, Windows, web), `build-all.sh` |
 | `sokol/checks/` | `structcheck.py` (every struct the same size in C and C#), `exportcheck.py` (every C# entry point exported), `probe/` + `csprobe/` (determinism, in C and through the bindings), `expected_hashes.txt` |
 | `libs/` | committed by CI only (`.github/workflows/build-libs.yml`), never by hand |
+| `.github/workflows/generate-bindings.yml` | run by hand (Actions tab): regenerates the bindings, checks them, commits them, starts `build-libs.yml` |
 
 ## Regenerate the bindings
 
@@ -24,7 +25,11 @@ python3 sokol/checks/structcheck.py --cc clang         # and --web; CI also runs
 
 The generator can compile cleanly and still drop a field: before the rules in `gen_box3d.py`, 7 of 116 structs had the wrong
 size (`b3WorldDef` 104 bytes in C#, 152 in C) because callback pointers and anonymous unions were skipped. `structcheck.py` is
-the guard. Inline functions (`B3_INLINE`, 127 of them) are not in the library and are not bound; use `System.Numerics`.
+the guard. It also requires every struct to be blittable: `gen_box3d.py` emits `bool` fields as a byte and `const char*`
+fields as a native pointer behind a property on every platform (the generic emitter marshals them outside WEB, so `&def`,
+`in planes` of an array and returned names broke). A string setter stores one native copy per distinct string for the
+process lifetime (`b3NativeStrings`); Box3D copies names, so this is a cache, not a leak per call. Inline functions
+(`B3_INLINE`, 127 of them) are not in the library and are not bound; use `System.Numerics`.
 `b3InternalAssert` (asserts only) and `b3World_DumpShapeBounds` (declared, never defined upstream) are skipped.
 
 ## Determinism
