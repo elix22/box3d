@@ -85,6 +85,11 @@ if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 	else()
 		add_compile_options(-ffp-contract=off)
 	endif()
+	# 32-bit ARM: ARMv7 NEON is not IEEE (it flushes denormals to zero), and clang may auto-vectorize the scalar float code
+	# into it (NDK r27 at -O2/-O3 does, r30 does not): on a Redmi 6A the 2D plane-lock probe then drifted. VFP only.
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(armv7|arm$)" OR ANDROID_ABI STREQUAL "armeabi-v7a")
+		add_compile_options(-mfpu=vfpv3-d16)
+	endif()
 endif()
 
 option(BOX3D_DISABLE_SIMD "Disable SIMD math (slower)" OFF)

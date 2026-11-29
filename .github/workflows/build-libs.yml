@@ -199,6 +199,12 @@ jobs:
           "$BIN/llvm-readelf" -d "$so" | grep -q 'SONAME.*\[libbox3d.so\]' || { echo "::error::$so soname is not libbox3d.so"; exit 1; }
           NM="$BIN/llvm-nm" python3 sokol/checks/exportcheck.py "$so"
         done
+    - name: armeabi-v7a has no NEON float code (ARMv7 NEON flushes denormals - the Redmi 6A probe drifted with it)
+      run: |
+        n=$("$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump" -d --no-show-raw-insn libs/android/armeabi-v7a/release/libbox3d.so \
+            | grep -cE '\bq[0-9]+\b|\.f32\s+d[0-9]+, d[0-9]+' || true)
+        echo "NEON vector instructions: $n"
+        [ "$n" = 0 ] || { echo "::error::armeabi-v7a libbox3d.so has $n NEON vector instructions: -mfpu=vfpv3-d16 did not reach the build"; exit 1; }
     - uses: actions/upload-artifact@v4
       with:
         name: android-all
